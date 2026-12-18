@@ -106,7 +106,7 @@ function getImportExportItems(
   getStyle,
   getSpecifiers,
 ) {
-  const chunk = handleLastSemicolon(passedChunk, sourceCode);
+  const chunk = normalizeLastNodeEnd(passedChunk, sourceCode);
   return chunk.map((node, nodeIndex) => {
     const lastLine =
       nodeIndex === 0
@@ -193,35 +193,35 @@ function getImportExportItems(
 // node to end at the `from` string instead.
 //
 // In the above example, the import is adjusted to end after `"x"`.
-function handleLastSemicolon(chunk, sourceCode) {
+//
+// Some parsers (e.g. astro-eslint-parser) also include trailing comments
+// in the last statement’s range. Use the last code token’s end so these
+// comments are handled like comments outside the node, not deleted.
+function normalizeLastNodeEnd(chunk, sourceCode) {
   const lastIndex = chunk.length - 1;
   const lastNode = chunk[lastIndex];
   const [nextToLastToken, lastToken] = sourceCode.getLastTokens(lastNode, {
     count: 2,
   });
-  const lastIsSemicolon = isPunctuator(lastToken, ";");
-
-  if (!lastIsSemicolon) {
-    return chunk;
-  }
-
-  const semicolonBelongsToNode =
-    nextToLastToken.loc.end.line === lastToken.loc.start.line ||
+  const endToken =
+    isPunctuator(lastToken, ";") &&
+    nextToLastToken.loc.end.line !== lastToken.loc.start.line &&
     // If there’s no more code after the last import/export the semicolon has to
     // belong to the import/export, even if it is not on the same line.
-    sourceCode.getTokenAfter(lastToken) == null;
+    sourceCode.getTokenAfter(lastToken) != null
+      ? nextToLastToken
+      : lastToken;
 
-  if (semicolonBelongsToNode) {
+  if (lastNode.range[1] === endToken.range[1]) {
     return chunk;
   }
 
-  // Preserve the start position, but use the end position of the `from` string.
   const newLastNode = {
     ...lastNode,
-    range: [lastNode.range[0], nextToLastToken.range[1]],
+    range: [lastNode.range[0], endToken.range[1]],
     loc: {
       start: lastNode.loc.start,
-      end: nextToLastToken.loc.end,
+      end: endToken.loc.end,
     },
   };
 
